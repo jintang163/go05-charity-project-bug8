@@ -135,13 +135,20 @@ func (s *ReceiptService) Verify(ctx context.Context, code string) (model.PublicR
 	if err != nil {
 		return model.PublicReceipt{}, err
 	}
+	// A receipt is a valid donation proof only while the backing donation
+	// remains confirmed. Once the donation is refunded the receipt is
+	// revoked (RevokedAt is set under the same write lock as the refund),
+	// so we surface Valid=false and the revocation time instead of letting
+	// a refunded donation's receipt pass as a real donation proof.
+	valid := r.RevokedAt == nil
 	return model.PublicReceipt{
 		Code:         r.Code,
 		ProjectTitle: r.ProjectTitle,
 		AmountCents:  r.AmountCents,
 		Anonymous:    r.Anonymous,
 		IssuedAt:     r.IssuedAt,
-		Valid:        true,
+		RevokedAt:    r.RevokedAt,
+		Valid:        valid,
 	}, nil
 }
 

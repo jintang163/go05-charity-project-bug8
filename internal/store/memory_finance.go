@@ -281,6 +281,12 @@ func (m *MemoryStore) ApplyConfirmedDonation(ctx context.Context, d model.Donati
 		if rec.ID == "" {
 			rec.ID = m.idGen(model.ReceiptIDPrefix)
 		}
+		// The receipt is created before the donation has an ID (instant
+		// donations), so the service leaves DonationID empty. Backfill it
+		// here under the write lock once the donation ID is known, so the
+		// receipt can be found by donation ID later (e.g. when revoking it
+		// on refund).
+		rec.DonationID = d.ID
 		m.receipts[rec.ID] = *rec
 		m.receiptsByCode[rec.Code] = rec.ID
 		d.ReceiptCode = rec.Code
@@ -320,6 +326,17 @@ func (m *MemoryStore) ApplyRefund(ctx context.Context, d model.Donation, p model
 	m.projects[curP.ID] = curP
 	m.donations[d.ID] = d
 	m.ledgers[entry.ID] = entry
+	// Revoke the receipt issued for this donation, if any, so the public
+	// verify endpoint stops treating it as a valid donation proof. This is
+	// done under the same write lock as the rest of the refund mutation, so
+	// the donation record and its receipt can never disagree about validity.
+	if d.ReceiptCode != "" {
+		if id, ok := m.receiptsByCode[d.ReceiptCode]; ok {
+			rec := m.receipts[id]
+			rec.RevokedAt = d.RefundedAt
+			m.receipts[id] = rec
+		}
+	}
 	if uu, ok := m.users[u.ID]; ok {
 		uu.TotalDonatedCents -= d.AmountCents
 		if uu.TotalDonatedCents < 0 {

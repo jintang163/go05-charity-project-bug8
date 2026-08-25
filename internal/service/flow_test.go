@@ -302,6 +302,63 @@ func TestRefundUpdatesLedger(t *testing.T) {
 	}
 }
 
+func TestReceiptInvalidAfterRefund(t *testing.T) {
+	now := time.Date(2026, 8, 21, 14, 0, 0, 0, time.UTC)
+	svc, st, hasher := testEnv(t, now)
+	ctx := context.Background()
+	orgUser := mustUser(t, st, hasher, "orgrec", "org123x", model.RoleOrg)
+	_ = mustOrg(t, svc, st, orgUser)
+	donor := mustUser(t, st, hasher, "recdonor", "pass123", model.RoleDonor)
+	p := publishedProject(t, svc, st, orgUser, now)
+
+	// An instant (wechat) donation at/above the receipt threshold issues a
+	// receipt immediately. 15_000 cents >= ReceiptThresholdCents (10_000).
+	d, err := svc.Donation.Donate(ctx, donor, p.ID, model.DonateRequest{AmountCents: 15_000, Channel: model.ChannelWechat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.ReceiptCode == "" {
+		t.Fatalf("donation above receipt threshold got no receipt code")
+	}
+
+	// Before refund: the receipt must verify as a valid donation proof.
+	before, err := svc.Receipt.Verify(ctx, d.ReceiptCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !before.Valid {
+		t.Fatalf("receipt should be valid before refund, got revoked_at=%v", before.RevokedAt)
+	}
+
+	// Refund the donation; this must revoke the associated receipt under the
+	// same write lock so the two can never disagree about validity.
+	if _, err := svc.Donation.Refund(ctx, donor, d.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// After refund: the same receipt code must no longer be a valid proof.
+	after, err := svc.Receipt.Verify(ctx, d.ReceiptCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Valid {
+		t.Fatalf("receipt should be invalid after refund")
+	}
+	if after.RevokedAt == nil {
+		t.Fatalf("revoked_at should be set after refund")
+	}
+
+	// The backing donation record should also be marked refunded, so the
+	// donation and its receipt agree on the final state.
+	got, err := st.GetDonation(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != model.DonationRefunded {
+		t.Fatalf("donation status=%s, want refunded", got.Status)
+	}
+}
+
 func TestCompleteRequiresZeroBalance(t *testing.T) {
 	now := time.Date(2026, 8, 21, 16, 0, 0, 0, time.UTC)
 	svc, st, hasher := testEnv(t, now)
@@ -559,17 +616,37 @@ func TestConcurrentOfflineConfirmationIsIdempotent(t *testing.T) {
 	donor := mustUser(t, st, hasher, "offlinedonor", "pass123", model.RoleDonor)
 	p := publishedProject(t, svc, st, orgUser, now)
 	pending, err := svc.Donation.Donate(ctx, donor, p.ID, model.DonateRequest{AmountCents: 20_000, Channel: model.ChannelOffline})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	st.target = pending.ID
 	orgUser, _ = st.GetUserByID(ctx, orgUser.ID)
 	errs := make(chan error, 2)
-	for i := 0; i < 2; i++ { go func() { _, err := svc.Donation.ConfirmOffline(ctx, orgUser, pending.ID); errs <- err }() }
+	for i := 0; i < 2; i++ {
+		go func() { _, err := svc.Donation.ConfirmOffline(ctx, orgUser, pending.ID); errs <- err }()
+	}
 	var successes int
-	for i := 0; i < 2; i++ { if err := <-errs; err == nil { successes++ } else if !errors.Is(err, model.ErrDonationNotPending) { t.Fatalf("unexpected confirmation error: %v", err) } }
-	project, err := st.GetProject(ctx, p.ID); if err != nil { t.Fatal(err) }
-	entries, err := st.ListLedgerByProject(ctx, p.ID); if err != nil { t.Fatal(err) }
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err == nil {
+			successes++
+		} else if !errors.Is(err, model.ErrDonationNotPending) {
+			t.Fatalf("unexpected confirmation error: %v", err)
+		}
+	}
+	project, err := st.GetProject(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := st.ListLedgerByProject(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var incomeCount int
-	for _, entry := range entries { if entry.RefType == "donation" { incomeCount++ } }
+	for _, entry := range entries {
+		if entry.RefType == "donation" {
+			incomeCount++
+		}
+	}
 	if successes != 1 || project.RaisedCents != pending.AmountCents || incomeCount != 1 {
 		t.Fatalf("successful confirmations=%d, raised=%d, donation ledger entries=%d", successes, project.RaisedCents, incomeCount)
 	}

@@ -5,9 +5,9 @@ import "time"
 type PayChannel string
 
 const (
-	ChannelWechat PayChannel = "wechat"
-	ChannelAlipay PayChannel = "alipay"
-	ChannelBank   PayChannel = "bank"
+	ChannelWechat  PayChannel = "wechat"
+	ChannelAlipay  PayChannel = "alipay"
+	ChannelBank    PayChannel = "bank"
 	ChannelOffline PayChannel = "offline"
 )
 
@@ -35,21 +35,21 @@ const (
 )
 
 type Donation struct {
-	ID            string         `json:"id"`
-	ProjectID     string         `json:"project_id"`
-	OrgID         string         `json:"org_id"`
-	DonorID       string         `json:"donor_id"`
-	AmountCents   int64          `json:"amount_cents"`
-	Channel       PayChannel     `json:"channel"`
-	Anonymous     bool           `json:"anonymous"`
-	Message       string         `json:"message,omitempty"`
-	Status        DonationStatus `json:"status"`
-	ReceiptCode   string         `json:"receipt_code,omitempty"`
-	RejectReason  string         `json:"reject_reason,omitempty"`
-	ConfirmedAt   *time.Time     `json:"confirmed_at,omitempty"`
-	RefundedAt    *time.Time     `json:"refunded_at,omitempty"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
+	ID           string         `json:"id"`
+	ProjectID    string         `json:"project_id"`
+	OrgID        string         `json:"org_id"`
+	DonorID      string         `json:"donor_id"`
+	AmountCents  int64          `json:"amount_cents"`
+	Channel      PayChannel     `json:"channel"`
+	Anonymous    bool           `json:"anonymous"`
+	Message      string         `json:"message,omitempty"`
+	Status       DonationStatus `json:"status"`
+	ReceiptCode  string         `json:"receipt_code,omitempty"`
+	RejectReason string         `json:"reject_reason,omitempty"`
+	ConfirmedAt  *time.Time     `json:"confirmed_at,omitempty"`
+	RefundedAt   *time.Time     `json:"refunded_at,omitempty"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
 func (d Donation) Public(viewer User) PublicDonation {
@@ -101,22 +101,27 @@ type DonationFilter struct {
 }
 
 type Receipt struct {
-	ID          string    `json:"id"`
-	Code        string    `json:"code"`
-	DonationID  string    `json:"donation_id"`
-	ProjectID   string    `json:"project_id"`
-	ProjectTitle string   `json:"project_title"`
-	DonorID     string    `json:"donor_id"`
-	Anonymous   bool      `json:"anonymous"`
-	AmountCents int64     `json:"amount_cents"`
-	IssuedAt    time.Time `json:"issued_at"`
+	ID           string    `json:"id"`
+	Code         string    `json:"code"`
+	DonationID   string    `json:"donation_id"`
+	ProjectID    string    `json:"project_id"`
+	ProjectTitle string    `json:"project_title"`
+	DonorID      string    `json:"donor_id"`
+	Anonymous    bool      `json:"anonymous"`
+	AmountCents  int64     `json:"amount_cents"`
+	IssuedAt     time.Time `json:"issued_at"`
+	// RevokedAt is set when the backing donation is refunded, so the
+	// receipt stops serving as a valid donation proof. nil means still
+	// valid; non-nil means the donation was refunded at that time.
+	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 }
 
 type PublicReceipt struct {
-	Code         string    `json:"code"`
-	ProjectTitle string    `json:"project_title"`
-	AmountCents  int64     `json:"amount_cents"`
-	Anonymous    bool      `json:"anonymous"`
-	IssuedAt     time.Time `json:"issued_at"`
-	Valid        bool      `json:"valid"`
+	Code         string     `json:"code"`
+	ProjectTitle string     `json:"project_title"`
+	AmountCents  int64      `json:"amount_cents"`
+	Anonymous    bool       `json:"anonymous"`
+	IssuedAt     time.Time  `json:"issued_at"`
+	RevokedAt    *time.Time `json:"revoked_at,omitempty"`
+	Valid        bool       `json:"valid"`
 }
